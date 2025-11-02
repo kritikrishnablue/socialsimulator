@@ -1,0 +1,234 @@
+// Alternative Prisma schema for SQLite (for development without PostgreSQL)
+// To use this, rename this file to schema.prisma and update DATABASE_URL in .env
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id               String           @id @default(uuid())
+  email            String           @unique
+  firstName        String
+  lastName         String
+  password         String
+  role             UserRole         @default(EMPLOYEE)
+  department       String?
+  position         String?
+  isActive         Boolean          @default(true)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  lastLoginAt      DateTime?
+  campaignTargets  CampaignTarget[]
+  campaignsCreated Campaign[]       @relation("CampaignCreator")
+  events           Event[]
+  trainingResults  TrainingResult[]
+
+  @@index([email])
+  @@index([department])
+  @@map("users")
+}
+
+model Campaign {
+  id             String           @id @default(uuid())
+  name           String
+  description    String?
+  status         CampaignStatus   @default(DRAFT)
+  templateId     String
+  scheduledAt    DateTime?
+  startedAt      DateTime?
+  completedAt    DateTime?
+  createdById    String
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  senderName     String
+  senderEmail    String
+  subject        String
+  emailBody      String
+  landingPageUrl String?
+  trackOpens     Boolean          @default(true)
+  trackClicks    Boolean          @default(true)
+  captureData    Boolean          @default(false)
+  statistics     CampaignStats?
+  targets        CampaignTarget[]
+  createdBy      User             @relation("CampaignCreator", fields: [createdById], references: [id])
+  template       PhishingTemplate @relation(fields: [templateId], references: [id])
+  events         Event[]
+
+  @@index([status])
+  @@index([createdById])
+  @@index([scheduledAt])
+  @@map("campaigns")
+}
+
+model PhishingTemplate {
+  id              String          @id @default(uuid())
+  name            String          @unique
+  description     String?
+  category        String
+  difficulty      DifficultyLevel @default(BEGINNER)
+  subject         String
+  emailBody       String
+  landingPageHtml String?
+  indicators      String[]
+  isActive        Boolean         @default(true)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  landingPageType String?
+  campaigns       Campaign[]
+
+  @@index([category])
+  @@index([difficulty])
+  @@map("phishing_templates")
+}
+
+model CampaignTarget {
+  id          String    @id @default(uuid())
+  campaignId  String
+  userId      String
+  status      String    @default("pending")
+  sentAt      DateTime?
+  openedAt    DateTime?
+  clickedAt   DateTime?
+  submittedAt DateTime?
+  reportedAt  DateTime?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  campaign    Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, userId])
+  @@index([campaignId])
+  @@index([userId])
+  @@index([status])
+  @@map("campaign_targets")
+}
+
+model Event {
+  id         String    @id @default(uuid())
+  campaignId String
+  userId     String
+  eventType  EventType
+  timestamp  DateTime  @default(now())
+  ipAddress  String?
+  userAgent  String?
+  metadata   Json?
+  campaign   Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId])
+  @@index([userId])
+  @@index([eventType])
+  @@index([timestamp])
+  @@map("events")
+}
+
+model CampaignStats {
+  id                  String   @id @default(uuid())
+  campaignId          String   @unique
+  totalTargets        Int      @default(0)
+  emailsSent          Int      @default(0)
+  emailsOpened        Int      @default(0)
+  linksClicked        Int      @default(0)
+  dataSubmitted       Int      @default(0)
+  phishingReported    Int      @default(0)
+  openRate            Float    @default(0)
+  clickRate           Float    @default(0)
+  submitRate          Float    @default(0)
+  reportRate          Float    @default(0)
+  averageTimeToClick  Int?
+  averageTimeToReport Int?
+  updatedAt           DateTime @updatedAt
+  campaign            Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@map("campaign_stats")
+}
+
+model TrainingResult {
+  id          String    @id @default(uuid())
+  userId      String
+  campaignId  String?
+  moduleTitle String
+  score       Float
+  timeSpent   Int
+  completed   Boolean   @default(false)
+  completedAt DateTime?
+  feedback    String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([campaignId])
+  @@index([completed])
+  @@map("training_results")
+}
+
+model AwarenessScore {
+  id                 String   @id @default(uuid())
+  userId             String   @unique
+  currentScore       Float    @default(0)
+  previousScore      Float    @default(0)
+  totalCampaigns     Int      @default(0)
+  phishingReported   Int      @default(0)
+  phishingClicked    Int      @default(0)
+  trainingsCompleted Int      @default(0)
+  lastCalculatedAt   DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([currentScore])
+  @@map("awareness_scores")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String
+  action     String
+  resource   String
+  resourceId String?
+  changes    Json?
+  ipAddress  String?
+  userAgent  String?
+  timestamp  DateTime @default(now())
+
+  @@index([userId])
+  @@index([action])
+  @@index([timestamp])
+  @@map("audit_logs")
+}
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  EMPLOYEE
+}
+
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum EventType {
+  EMAIL_SENT
+  EMAIL_OPENED
+  LINK_CLICKED
+  DATA_SUBMITTED
+  REPORTED_PHISHING
+  TRAINING_COMPLETED
+}
+
+enum DifficultyLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  EXPERT
+}
